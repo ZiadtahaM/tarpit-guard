@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tarpit-guard</title>
+<style>
+body{margin:0;background:#0d1117;color:#e6edf3;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;line-height:1.6}
+main{max-width:860px;margin:0 auto;padding:48px 24px}
+h1{font-size:2rem;margin:0 0 8px}
+.desc{color:#9da7b3;font-size:1.1rem;margin:0 0 8px}
+.forknote{background:#1c2129;border:1px solid #30363d;border-radius:8px;padding:10px 14px;color:#9da7b3;font-size:.9rem;margin:16px 0}
+.forknote a{color:#6ea8fe}
+article{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:24px 28px;margin-top:20px}
+article h1,article h2,article h3{margin-top:1.2em}
+article a{color:#6ea8fe}
+article img{max-width:100%}
+article pre{background:#0d1117;padding:12px;border-radius:8px;overflow-x:auto}
+article code{background:#1c2129;padding:2px 6px;border-radius:4px;font-size:.9em}
+article pre code{background:none;padding:0}
+footer{margin-top:28px;font-size:.95rem}
+footer a{color:#6ea8fe;text-decoration:none;border:1px solid #30363d;border-radius:8px;padding:10px 16px;display:inline-block}
+</style></head><body><main>
+<h1>tarpit-guard</h1>
+<p class="desc">Pre-flight detector that flags AI-reverse-engineering tarpits (obfuscated / toke</p>
+<div class="forknote">This is a fork of <a href="https://github.com/ManiraM-1/tarpit-guard">ManiraM-1/tarpit-guard</a>, kept for reference and contributions. It is not an original project.</div>
+<article><h1>tarpit-guard</h1>
+<p><a href="https://github.com/ManiraM-1/tarpit-guard/actions/workflows/ci.yml"><img src="https://github.com/ManiraM-1/tarpit-guard/actions/workflows/ci.yml/badge.svg" alt="CI" style="max-width: 100%;"></a><br>
+<a href="https://pypi.org/project/tarpit-guard/" rel="nofollow"><img src="https://camo.githubusercontent.com/6a9364e55d40482ecea56eb5d486e3f9744454bd4dd37ddfa1592e9715c0dd2c/68747470733a2f2f696d672e736869656c64732e696f2f707970692f762f7461727069742d6775617264" alt="PyPI" data-canonical-src="https://img.shields.io/pypi/v/tarpit-guard" style="max-width: 100%;"></a><br>
+<a href="https://pypi.org/project/tarpit-guard/" rel="nofollow"><img src="https://camo.githubusercontent.com/807a18afc0eef58ea1ea342f187ef2510c6c4c30a30b2472dbea55912694690d/68747470733a2f2f696d672e736869656c64732e696f2f707970692f707976657273696f6e732f7461727069742d6775617264" alt="Python" data-canonical-src="https://img.shields.io/pypi/pyversions/tarpit-guard" style="max-width: 100%;"></a><br>
+<a href="LICENSE"><img src="https://camo.githubusercontent.com/c23127b34e5bdde22436e60aa41ec5fd4410967d31caefaa1ab8227d2af8dfe0/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f4c6963656e73652d4d49542d677265656e2e737667" alt="License: MIT" data-canonical-src="https://img.shields.io/badge/License-MIT-green.svg" style="max-width: 100%;"></a></p>
+<p><strong>A pre-flight guard for AI code-analysis agents.</strong> It scores a file or repository for signs of deliberate <em>anti-analysis hardening</em>, the obfuscation and "token-burning" tricks that tools like <a href="https://github.com/qybaihe/bla">BLA</a> apply to make AI reverse-engineering expensive, and tells an agent, <strong>before it spends a budget</strong>, whether a target is a tarpit and what to do instead.</p>
+<blockquote>
+<p>One ~1K-token check that prevents a 60K-token mistake.</p>
+</blockquote>
+<p><strong>Contributions welcome</strong>, especially real-world samples that widen the test corpus. See <a href="#contributing">Contributing</a>, or pick up a <a href="https://github.com/ManiraM-1/tarpit-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22">good first issue</a>.</p>
+<hr>
+<h2>Table of contents</h2>
+<ul>
+<li><a href="#the-problem">The problem</a></li>
+<li><a href="#what-this-is-and-what-it-is-not">What this is, and what it is not</a></li>
+<li><a href="#how-it-works">How it works</a></li>
+<li><a href="#signals">Signals</a></li>
+<li><a href="#tool-fingerprints">Tool fingerprints</a></li>
+<li><a href="#scoring-and-thresholds">Scoring and thresholds</a></li>
+<li><a href="#install">Install</a></li>
+<li><a href="#cli-usage">CLI usage</a></li>
+<li><a href="#use-in-ci">Use in CI</a></li>
+<li><a href="#use-it-in-claude">Use it in Claude</a></li>
+<li><a href="#mcp-usage-for-agents">MCP usage (for agents)</a></li>
+<li><a href="#example-output">Example output</a></li>
+<li><a href="#project-layout">Project layout</a></li>
+<li><a href="#limitations-and-false-positives">Limitations and false positives</a></li>
+<li><a href="#roadmap">Roadmap</a></li>
+<li><a href="#faq">FAQ</a></li>
+<li><a href="#contributing">Contributing</a></li>
+<li><a href="#privacy-policy">Privacy Policy</a></li>
+<li><a href="#license">License</a></li>
+</ul>
+<hr>
+<h2>The problem</h2>
+<p>Source-hardening tools defend software by making it hostile to static analysis. A tiny, readable source file is transformed into a large, deliberately confusing one that still behaves identically:</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th></th>
+<th>Original</th>
+<th>Hardened</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Size</td>
+<td>418 B</td>
+<td>184 KB (<strong>~440x</strong>)</td>
+</tr>
+<tr>
+<td>Lines</td>
+<td>15</td>
+<td>2,998</td>
+</tr>
+<tr>
+<td>Secret string in cleartext</td>
+<td>yes</td>
+<td>no (encrypted)</td>
+</tr>
+<tr>
+<td>Output when run</td>
+<td>identical</td>
+<td>identical</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>The hardened file pads real logic with decoy functions, wraps branches behind opaque-predicate math, encrypts string literals behind runtime decoder loops, and plants jargon "canaries" written specifically to mislead a reading agent.</p>
+<p>For an AI agent, the trap is cost. Read-and-trace the whole thing and you burn input tokens on ingestion and reasoning tokens on dead ends, and often still reach a wrong conclusion. The cheap counter is not to out-analyze the obfuscation. It is to <strong>detect the tarpit first and stop</strong>: don't read it, don't trace it, skip it or hand it to a human. A ~1K-token check replaces a 60K-token dead end.</p>
+<p><code class="notranslate">tarpit-guard</code> is that detection step.</p>
+<hr>
+<h2>What this is, and what it is not</h2>
+<p><strong>It is</strong> a detector and triage guard. It answers one question: <em>does this look deliberately hardened, and if so, what is the cheaper way in?</em> It emits a score, the signals that fired, and a recommended strategy.</p>
+<p><strong>It is not</strong> a deobfuscator, a cracker, or a secret extractor. It never reverses anyone's protection or recovers hidden values. That is precisely the reverse-engineering these hardening tools exist to stop, and building it would make this project the thing it is meant to warn about. The line is deliberate and permanent: <code class="notranslate">tarpit-guard</code> reads <em>shape</em>, never <em>meaning</em>.</p>
+<hr>
+<h2>How it works</h2>
+<p>The engine is pure Python standard library. No dependencies, no network, nothing to install for the core. It runs entirely on local text.</p>
+<ol>
+<li><strong>Repository sweep</strong> (directory mode): walk the tree, skipping <code class="notranslate">node_modules</code>, <code class="notranslate">.git</code>, <code class="notranslate">dist</code>, <code class="notranslate">build</code>, and the like, and look for tool fingerprints.</li>
+<li><strong>Per-file analysis</strong>: for each candidate file, compute a set of cheap structural and statistical signals from the raw text. No execution, no parsing of untrusted code.</li>
+<li><strong>Weighted score</strong>: combine the signals into a 0 to 100 score and a confidence derived from how many independent signals fired.</li>
+<li><strong>Verdict</strong>: above the threshold, the file is a tarpit. The engine returns the evidence and a recommended strategy instead of a pile of extracted facts.</li>
+</ol>
+<p>Because every signal is a count or ratio over text, the check is orders of magnitude cheaper than the analysis it protects.</p>
+<hr>
+<h2>Signals</h2>
+<p>Detection keys on signals that benign code, even heavily minified code, essentially never produces. This is deliberate. The hard problem is not spotting that a file is <em>machine-generated</em> (minified bundles are too). It is telling <em>hostile</em> obfuscation apart from <em>ordinary</em> minification. Size and line-length are explicitly <strong>not</strong> primary signals, because that is exactly what minification trips.</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Signal</th>
+<th align="right">Weight</th>
+<th>What it catches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="notranslate">opaque_predicate_density</code></td>
+<td align="right">0.28</td>
+<td><code class="notranslate">Math.imul</code> tautology chains that guard real branches behind always-true math (BLA)</td>
+</tr>
+<tr>
+<td><code class="notranslate">hex_identifier_array</code></td>
+<td align="right">0.28</td>
+<td>dense <code class="notranslate">_0x...</code> string-array identifiers (javascript-obfuscator family)</td>
+</tr>
+<tr>
+<td><code class="notranslate">decoder_loops</code></td>
+<td align="right">0.22</td>
+<td><code class="notranslate">fromCharCode</code> + <code class="notranslate">charCodeAt</code> loops that reconstruct encrypted string literals at runtime</td>
+</tr>
+<tr>
+<td><code class="notranslate">obfuscator_control_tricks</code></td>
+<td align="right">0.12</td>
+<td>self-defending / control-flow tricks (<code class="notranslate">!![]</code>, <code class="notranslate">.split('|')</code> dispatch)</td>
+</tr>
+<tr>
+<td><code class="notranslate">decoy_vocabulary_density</code></td>
+<td align="right">0.06</td>
+<td>planted jargon clusters (enclave / attestation / TPM / canary) meant to mislead a reader</td>
+</tr>
+<tr>
+<td><code class="notranslate">garbled_identifier_ratio</code></td>
+<td align="right">0.04</td>
+<td>mangled names such as <code class="notranslate">encodeFrozenScopeV4ue7</code></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>On top of the weighted score, four <strong>categorical markers</strong> apply a decisive floor, because they are signatures essentially impossible in hand-written or merely-minified code: a dense <code class="notranslate">_0x</code> identifier array, three or more runtime decoder loops, <code class="notranslate">Math.imul</code> opaque-predicate chains, or repeated <code class="notranslate">!![]</code> self-defending tricks. Any one present pushes the file over the line.</p>
+<p>Conversely, a file <strong>dominated by 1 to 2 character identifiers</strong> (the minification tell, 60 to 70% in jQuery/Lodash builds versus about 10% in hostile files) with <strong>none</strong> of those markers is recognized as benign minification and capped low, with the strategy "read the original source or a source map, not the bundle."</p>
+<p>The <code class="notranslate">evidence</code> block reports the raw counts (<code class="notranslate">Math.imul</code>, hex identifiers, decoder pairs, decoy hits, short-identifier ratio, and so on) so a human or agent can sanity-check <em>why</em> a file scored as it did.</p>
+<hr>
+<h2>Tool fingerprints</h2>
+<p>Some artifacts are near-certain evidence of deliberate hardening on their own, independent of file contents. Directory scans report them separately as a strong standalone signal:</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Fingerprint</th>
+<th>Tool</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="notranslate">.bla-hardened/</code> directory</td>
+<td>BLA</td>
+</tr>
+<tr>
+<td><code class="notranslate">.blarc</code></td>
+<td>BLA</td>
+</tr>
+<tr>
+<td><code class="notranslate">bla-harden-summary.json</code></td>
+<td>BLA</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>The fingerprint map is a plain table in <code class="notranslate">detector.py</code> and is meant to grow as more hardeners are catalogued.</p>
+<hr>
+<h2>Scoring and thresholds</h2>
+<ul>
+<li><strong>Score</strong>: 0 to 100, the weighted sum of signals.</li>
+<li><strong>Confidence</strong>: rises with the number of independent signals that cross their own half-way mark. Four or more means full confidence.</li>
+<li><strong>Threshold</strong>: default <strong>55</strong>. At or above it, <code class="notranslate">hardened</code> is true. Tunable with <code class="notranslate">--threshold</code> (CLI) or the <code class="notranslate">threshold</code> argument (MCP).</li>
+</ul>
+<h3>Evaluation</h3>
+<p><code class="notranslate">eval_corpus.py</code> scores a labelled corpus (<code class="notranslate">corpus/</code>) of clean source, real minified bundles, and hostile obfuscation, and reports false positives and false negatives. It doubles as a regression test (non-zero exit on any miss).</p>
+<p>v0.2 results (threshold 55):</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Bucket</th>
+<th>File</th>
+<th align="right">Score</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>clean</td>
+<td>jquery.source.js / lodash.source.js</td>
+<td align="right">0.0</td>
+<td>ok</td>
+</tr>
+<tr>
+<td>clean</td>
+<td>detector.py (contains the decoy word list)</td>
+<td align="right">9.5</td>
+<td>ok</td>
+</tr>
+<tr>
+<td>minified</td>
+<td>jquery.min.js</td>
+<td align="right">0.0</td>
+<td>ok</td>
+</tr>
+<tr>
+<td>minified</td>
+<td>lodash.min.js</td>
+<td align="right">0.0</td>
+<td>ok</td>
+</tr>
+<tr>
+<td>obfuscated</td>
+<td>bla_hardened_app.js</td>
+<td align="right">78.0</td>
+<td><strong>TARPIT</strong></td>
+</tr>
+<tr>
+<td>obfuscated</td>
+<td>js-obfuscator_sample.js</td>
+<td align="right">85.0</td>
+<td><strong>TARPIT</strong></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p><strong>0 false positives, 0 false negatives.</strong> Highest benign score 9.5, lowest hostile score 78.0, a <strong>+68.5</strong> margin, stable across any threshold from about 10 to about 77. (For contrast, v0.1 leaned on file size and scored minified jQuery <em>above</em> a real obfuscated file. That regression is what this corpus exists to prevent.)</p>
+<hr>
+<h2>Install</h2>
+<p>From PyPI:</p>
+<div class="highlight highlight-source-shell"><pre class="notranslate">pip install tarpit-guard          <span class="pl-c"><span class="pl-c">#</span> core CLI, standard library only</span>
+pip install <span class="pl-s"><span class="pl-pds">"</span>tarpit-guard[mcp]<span class="pl-pds">"</span></span>   <span class="pl-c"><span class="pl-c">#</span> adds the FastMCP server (fastmcp&gt;=2.0)</span></pre></div>
+<p>Or run it without installing (needs pipx):</p>
+<div class="highlight highlight-source-shell"><pre class="notranslate">pipx run tarpit-guard path/to/code</pre></div>
+<p>For development (from a clone):</p>
+<div class="highlight highlight-source-shell"><pre class="notranslate">git clone https://github.com/ManiraM-1/tarpit-guard.git
+<span class="pl-c1">cd</span> tarpit-guard
+pip install -e <span class="pl-s"><span class="pl-pds">"</span>.[mcp]<span class="pl-pds">"</span></span></pre></div>
+<p>Requires Python 3.9+.</p>
+<hr>
+<h2>CLI usage</h2>
+<div class="highlight highlight-source-shell"><pre class="notranslate">tarpit-guard path/to/file.js            <span class="pl-c"><span class="pl-c">#</span> score a single file</span>
+tarpit-guard path/to/repo               <span class="pl-c"><span class="pl-c">#</span> scan a tree + report fingerprints</span>
+tarpit-guard path/to/repo --quiet       <span class="pl-c"><span class="pl-c">#</span> only show flagged files</span>
+tarpit-guard path/to/repo --json        <span class="pl-c"><span class="pl-c">#</span> machine-readable report</span>
+tarpit-guard path/to/repo --threshold 45
+tarpit-guard --mcp                      <span class="pl-c"><span class="pl-c">#</span> start the MCP server instead (needs the [mcp] extra)</span>
+
+python -m tarpit_guard.cli path/to/file.js   <span class="pl-c"><span class="pl-c">#</span> if the console script is not on PATH</span></pre></div>
+<p>See <a href="SCHEMA.md"><code class="notranslate">SCHEMA.md</code></a> for the frozen <code class="notranslate">--json</code> and MCP output schema contract.</p>
+<p><strong>Exit codes</strong> make it a drop-in CI gate:</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th align="right">Code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td align="right"><code class="notranslate">0</code></td>
+<td>nothing flagged</td>
+</tr>
+<tr>
+<td align="right"><code class="notranslate">1</code></td>
+<td>at least one tarpit found</td>
+</tr>
+<tr>
+<td align="right"><code class="notranslate">2</code></td>
+<td>path not found</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<div class="highlight highlight-source-yaml"><pre class="notranslate"><span class="pl-c"><span class="pl-c">#</span> e.g. fail a job if a dependency ships hardened artifacts</span>
+- <span class="pl-ent">run</span>: <span class="pl-s">tarpit-guard ./vendor --quiet</span></pre></div>
+<h2>Use in CI</h2>
+<p>In normal (non-JSON) mode the CLI exits <code class="notranslate">1</code> when at least one file is flagged and <code class="notranslate">0</code> when none are, so it can gate a build directly. <code class="notranslate">--quiet</code> only changes the output — it prints flagged files — and does not change the exit code. <code class="notranslate">--json</code> always exits <code class="notranslate">0</code>, so a JSON-mode job must parse the <code class="notranslate">flagged</code> count itself if it needs to fail the build.</p>
+<div class="highlight highlight-source-yaml"><pre class="notranslate"><span class="pl-ent">name</span>: <span class="pl-s">tarpit-guard</span>
+<span class="pl-ent">on</span>: <span class="pl-s">[pull_request]</span>
+<span class="pl-ent">jobs</span>:
+  <span class="pl-ent">scan</span>:
+    <span class="pl-ent">runs-on</span>: <span class="pl-s">ubuntu-latest</span>
+    <span class="pl-ent">steps</span>:
+      - <span class="pl-ent">uses</span>: <span class="pl-s">actions/checkout@v4</span>
+      - <span class="pl-ent">uses</span>: <span class="pl-s">actions/setup-python@v5</span>
+        <span class="pl-ent">with</span>:
+          <span class="pl-ent">python-version</span>: <span class="pl-s"><span class="pl-pds">"</span>3.12<span class="pl-pds">"</span></span>
+      - <span class="pl-ent">run</span>: <span class="pl-s">pipx run tarpit-guard . --quiet</span></pre></div>
+<hr>
+<h2>Use it in Claude</h2>
+<p><strong>Claude Desktop (one click, nothing else to install).</strong> Download <code class="notranslate">tarpit-guard-&lt;version&gt;.mcpb</code> from the <a href="https://github.com/ManiraM-1/tarpit-guard/releases/latest">latest release</a> and double-click it, or drag it into the Claude Desktop window. You can also open <strong>Settings &gt; Extensions &gt; Advanced settings &gt; Install Extension...</strong> and pick the file. Claude Desktop sets up Python and the dependencies for you.</p>
+<p><strong>Claude Code.</strong> Install the plugin from this repository. It adds a <code class="notranslate">tarpit-check</code> skill that tells Claude to run the <code class="notranslate">tarpit-guard</code> CLI before reading suspicious code:</p>
+<pre class="notranslate"><code class="notranslate">/plugin install tarpit-guard --marketplace ManiraM-1/tarpit-guard
+</code></pre>
+<p>The extension gives Claude the three MCP tools below; the plugin's skill runs the same checks through the CLI. Then ask, for example, "check vendor/app.min.js for a tarpit before you read it". To build the extension yourself, run <code class="notranslate">mcpb/build.sh</code> (needs Node.js and Python 3.11+).</p>
+<hr>
+<h2>MCP usage (for agents)</h2>
+<p>Install with the MCP extra, then run the server over stdio:</p>
+<div class="highlight highlight-source-shell"><pre class="notranslate">pip install <span class="pl-s"><span class="pl-pds">"</span>tarpit-guard[mcp]<span class="pl-pds">"</span></span>
+tarpit-guard-mcp            <span class="pl-c"><span class="pl-c">#</span> or: tarpit-guard --mcp, or: python -m tarpit_guard.mcp_server</span></pre></div>
+<p>To add it to an MCP client such as Claude Desktop, Cursor or VS Code, use this config. It needs <a href="https://docs.astral.sh/uv/" rel="nofollow">uv</a>, and nothing has to be installed first:</p>
+<div class="highlight highlight-source-json"><pre class="notranslate">{
+  <span class="pl-ent">"mcpServers"</span>: {
+    <span class="pl-ent">"tarpit-guard"</span>: {
+      <span class="pl-ent">"command"</span>: <span class="pl-s"><span class="pl-pds">"</span>uvx<span class="pl-pds">"</span></span>,
+      <span class="pl-ent">"args"</span>: [<span class="pl-s"><span class="pl-pds">"</span>--from<span class="pl-pds">"</span></span>, <span class="pl-s"><span class="pl-pds">"</span>tarpit-guard[mcp]<span class="pl-pds">"</span></span>, <span class="pl-s"><span class="pl-pds">"</span>tarpit-guard-mcp<span class="pl-pds">"</span></span>]
+    }
+  }
+}</pre></div>
+<p>Or run it in Docker, mounting the code to check read-only:</p>
+<div class="highlight highlight-source-shell"><pre class="notranslate">docker build -t tarpit-guard <span class="pl-c1">.</span>
+docker run -i --rm -v <span class="pl-s"><span class="pl-pds">"</span><span class="pl-smi">$PWD</span>:/work:ro<span class="pl-pds">"</span></span> tarpit-guard</pre></div>
+<p>It exposes three read-only tools:</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Tool</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="notranslate">check_file(path)</code></td>
+<td>score one file before reading it</td>
+</tr>
+<tr>
+<td><code class="notranslate">check_source(text, label)</code></td>
+<td>score a raw snippet without touching disk</td>
+</tr>
+<tr>
+<td><code class="notranslate">scan_repo(root, threshold)</code></td>
+<td>sweep a tree for fingerprints and tarpit files</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p><strong>The intended agent loop:</strong></p>
+<pre class="notranslate"><code class="notranslate">encounter unfamiliar file
+        |
+        v
+  check_file(path)
+        |
+  hardened? --no--&gt; analyze normally
+        |
+       yes
+        |
+        v
+  stop: don't read or trace it,
+  skip the file, or flag it
+  for a human
+</code></pre>
+<p>The guard turns "read everything and hope" into a deliberate, budgeted decision.</p>
+<hr>
+<h2>Example output</h2>
+<pre class="notranslate"><code class="notranslate">$ tarpit-guard ./BLA
+
+Tool fingerprints found (strong signal of deliberate hardening):
+  [bla] dir: ./BLA/.bla-hardened
+  [bla] file: ./BLA/.blarc
+  [bla] file: ./BLA/.bla-hardened/bla-harden-summary.json
+
+[TARPIT] score=   78 conf=1.00  ./BLA/.bla-hardened/app.js
+         182865B / 2998 lines, Math.imul x246, decoder_pairs=8, garbled_idents=190, decoy_hits=487
+         fired: opaque_predicate_density, decoder_loops, decoy_vocabulary_density
+         -&gt; Treat as a tarpit. Stop here: do not read, trace, or try to deobfuscate
+            this file. Skip it and move on, or flag it for a human.
+[ok] score=  0.0 conf=0.00  ./BLA/app.js
+</code></pre>
+<hr>
+<h2>Project layout</h2>
+<pre class="notranslate"><code class="notranslate">tarpit-guard/
+|- pyproject.toml
+|- README.md
+|- LICENSE
+|- .gitignore
+|- eval_corpus.py         # scores corpus/, reports false positives/negatives
+|- corpus/                # labelled samples: clean / minified / obfuscated
+|- tarpit_guard/
+   |- __init__.py         # public API: analyze_file, analyze_text, repo_fingerprints
+   |- detector.py         # scoring engine (stdlib only)
+   |- cli.py              # command-line entry point
+   |- mcp_server.py       # FastMCP wrapper
+|- mcpb/                  # Claude Desktop extension: manifest, icon, build.sh
+|- plugin/                # Claude plugin: tarpit-check skill (Markdown only)
+</code></pre>
+<hr>
+<h2>Limitations and false positives</h2>
+<p>This is a v0.2 heuristic, and honesty about its edges matters more than a clean pitch:</p>
+<ul>
+<li><strong>Small corpus.</strong> It is calibrated on two hardeners (BLA, javascript-obfuscator) against clean source and real minified bundles, nine files in total. The separation is wide and clean, but a larger corpus (more obfuscators, more real-world bundles) is needed before leaning on it blindly.</li>
+<li><strong>Minified vs hardened is handled, not solved.</strong> v0.2 correctly passes minified jQuery and Lodash while flagging both obfuscators, using short-identifier dominance plus categorical markers. An exotic bundler or a deliberately minification-mimicking obfuscator could still fool it, which is what growing the corpus guards against.</li>
+<li><strong>Static only.</strong> It reads the file as text. It does not and should not execute anything it scans.</li>
+<li><strong>Thresholds are empirical.</strong> 55 is the default, with a stable margin from about 10 to about 77 on the current corpus, but it is tuned, not derived. Expect to revisit it per language and per codebase.</li>
+</ul>
+<hr>
+<h2>Roadmap</h2>
+<ul class="contains-task-list">
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> False-positive corpus: normal + minified + obfuscated samples to calibrate against (<code class="notranslate">corpus/</code>, <code class="notranslate">eval_corpus.py</code>).</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Detect a second hardener family (javascript-obfuscator) alongside BLA.</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Separate hostile obfuscation from ordinary minification.</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Incomplete task"> More tool fingerprints (webpack/terser signatures, PyArmor, obfuscator.io variants).</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Incomplete task"> Grow the corpus (more real bundles, more obfuscators) and pin thresholds against it.</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Incomplete task"> Per-language signal profiles (JS/TS vs Python vs WASM-glue).</li>
+</ul>
+<hr>
+<h2>FAQ</h2>
+<p><strong>Does this crack or defeat BLA?</strong> No. It detects that hardening is present and recommends a cheaper strategy. It never reverses the protection or extracts secrets.</p>
+<p><strong>Is "burning all the AI's tokens" real?</strong> Partly. Hardening genuinely raises the cost of <em>static</em> analysis and genuinely hides string secrets. It does not always exhaust a budget, but it reliably wastes one: an agent that reads and traces a hardened file spends heavily and often still reaches the wrong conclusion. <code class="notranslate">tarpit-guard</code> exists so the agent notices early and stops instead.</p>
+<p><strong>Why stdlib-only for the core?</strong> Portability and auditability. The thing that inspects untrusted code should itself be tiny, dependency-free, and easy to read.</p>
+<hr>
+<h2>Contributing</h2>
+<p>Contributions are very welcome. This is early, and the most valuable help is <strong>data, not just code</strong>. A detector is only as good as the corpus it is tested against. See <a href="CONTRIBUTING.md"><code class="notranslate">CONTRIBUTING.md</code></a> for the full guide.</p>
+<p><strong>Good first contributions:</strong></p>
+<ul>
+<li><strong>Add a corpus sample.</strong> Drop a real file into <code class="notranslate">corpus/clean/</code>, <code class="notranslate">corpus/minified/</code>, or <code class="notranslate">corpus/obfuscated/</code>, then run <code class="notranslate">python eval_corpus.py</code>. If it misclassifies your sample, that is a genuine, useful bug. Open an issue or PR with the file and its correct label.</li>
+<li><strong>Add a hardener fingerprint.</strong> If you know another obfuscator's tell-tale artifacts (config files, output directories, identifier patterns), add them to <code class="notranslate">FINGERPRINT_FILES</code> / <code class="notranslate">FINGERPRINT_DIRS</code> or as a new signal in <code class="notranslate">detector.py</code>.</li>
+<li><strong>Report a false positive.</strong> If <code class="notranslate">tarpit-guard</code> flags legitimate code (a particular bundler, a language it handles badly), that is exactly what we want to hear: a sample plus the score it got.</li>
+<li><strong>Per-language profiles.</strong> The signals are JS-centric today. Python, WASM-glue, and others could use their own tuning.</li>
+</ul>
+<p>New here? Browse the <a href="https://github.com/ManiraM-1/tarpit-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22">good first issues</a>. Please also read the <a href="CODE_OF_CONDUCT.md">Code of Conduct</a>. To report a security problem privately, see <a href="SECURITY.md">SECURITY.md</a>. Release notes live in <a href="CHANGELOG.md">CHANGELOG.md</a>.</p>
+
+<p><strong>Ground rule:</strong> this is a <em>detector</em>, not a deobfuscator. PRs that reverse, strip, or extract secrets from hardened code are out of scope and will not be merged. The tool reads shape, never meaning.</p>
+<p><strong>Workflow:</strong> fork, branch, make sure <code class="notranslate">python eval_corpus.py</code> still exits clean (0 false positives / negatives), and open a PR describing what you changed and why. New detection behavior should come with a corpus sample that demonstrates it.</p>
+<hr>
+<h2>Privacy Policy</h2>
+<p>tarpit-guard collects no data. It runs locally, makes no network requests while it runs, and stores nothing. Installing it downloads packages from PyPI. Full policy: <a href="PRIVACY.md">PRIVACY.md</a>.</p>
+<hr>
+<h2>License</h2>
+<p>MIT (see <a href="LICENSE"><code class="notranslate">LICENSE</code></a>).</p></article>
+<footer><a href="https://github.com/ZiadtahaM/tarpit-guard">View on GitHub</a></footer>
+</main></body></html>
